@@ -171,6 +171,8 @@ function imageCropperApiBody(
   // The last crop a change asked for. A controlled crop only arrives with
   // the owner's next render, after a key or a press has already committed.
   let changed: Crop | undefined
+  let pendingStep: Crop | undefined
+  let stepNumber = 0
   let wheelTimer: ReturnType<typeof setTimeout> | undefined
   context.onDestroy(() => clearTimeout(wheelTimer))
 
@@ -181,12 +183,14 @@ function imageCropperApiBody(
     }
     const done = change("crop", next, details)
     if (done) {
+      pendingStep = undefined
       changed = next
     }
     return done
   }
 
   function startFrom(crop: Crop | null) {
+    pendingStep = undefined
     start = crop
     changed = undefined
   }
@@ -208,10 +212,37 @@ function imageCropperApiBody(
     if (isLocked(state)) {
       return false
     }
-    startFrom(state.crop)
-    const done = setCrop(next(state.crop!, state.natural!), details)
-    commit(details)
-    return done
+    const from = pendingStep ?? state.crop!
+    const crop = next(from, state.natural!)
+    if (sameCrop(from, crop)) {
+      return false
+    }
+    const options = context.options()
+    const request = ++stepNumber
+    if (!change("crop", crop, details)) {
+      return false
+    }
+    // The callback can replace this step with another or load a new image.
+    if (request !== stepNumber || state.natural !== store.get().natural) {
+      return true
+    }
+    start = undefined
+    changed = undefined
+    if (sameCrop(from, crop)) {
+      return true
+    }
+    // A controlled owner can batch several writes. Compose the next step
+    // without exposing an unconfirmed crop through getCrop().
+    if (options.crop !== undefined && options === context.options()) {
+      pendingStep = crop
+      queueMicrotask(() => {
+        if (pendingStep === crop) {
+          pendingStep = undefined
+        }
+      })
+    }
+    commitCrop("crop", crop, details)
+    return true
   }
 
   // A pointer's place on the image, in image pixels.
@@ -300,6 +331,7 @@ function imageCropperApiBody(
     internal: {
       // The image's natural size, once it loads. A new image starts its own crop.
       loaded(img: HTMLImageElement) {
+        pendingStep = undefined
         const natural = { width: img.naturalWidth, height: img.naturalHeight }
         if (!natural.width || !natural.height) {
           return api.internal.failed()
@@ -728,6 +760,7 @@ function imageCropperApiBody(
       : undefined
   let ratio = ratioOf(context.options())
   context.onOptions((options) => {
+    pendingStep = undefined
     const next = ratioOf(options)
     if (next === ratio) {
       return
