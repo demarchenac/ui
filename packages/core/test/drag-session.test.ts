@@ -166,6 +166,36 @@ function mountSlider(options: object) {
   return mounted
 }
 
+test.each(["pointerup", "pointercancel"])(
+  "a slider ends when a parent stops %s before the last move paints",
+  async (type) => {
+    const onValueCommit = vi.fn()
+    const mounted = mountSlider({ onValueCommit })
+    destroy.push(mounted.unmount)
+    const control = mounted.part("control")!
+    mounted.root.addEventListener(type, (event) => event.stopPropagation())
+    const pen = { pointerType: "pen", clientY: 5 }
+    control.dispatchEvent(press("pointerdown", { ...pen, clientX: 10 }))
+    control.dispatchEvent(press("pointermove", { ...pen, clientX: 70 }))
+    control.dispatchEvent(press(type, { ...pen, clientX: 70, buttons: 0 }))
+    document.dispatchEvent(
+      press("pointermove", { ...pen, clientX: 90, buttons: 0 })
+    )
+    await frame()
+
+    expect(mounted.state.active).toBeNull()
+    expect(mounted.state.value).toBe(70)
+    expect(onValueCommit).toHaveBeenCalledTimes(1)
+    expect(onValueCommit).toHaveBeenCalledWith(70, expect.anything())
+
+    const touch = { pointerId: 2, clientX: 30, clientY: 5 }
+    control.dispatchEvent(press("pointerdown", touch))
+    control.dispatchEvent(press("pointerup", touch))
+    expect(mounted.state.value).toBe(30)
+    expect(onValueCommit).toHaveBeenCalledTimes(2)
+  }
+)
+
 test("a slider that leaves the page mid-drag commits nothing", async () => {
   const onValueCommit = vi.fn()
   const mounted = mountSlider({ onValueCommit })

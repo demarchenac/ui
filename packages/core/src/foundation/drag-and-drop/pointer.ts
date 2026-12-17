@@ -203,15 +203,17 @@ function bindDrag(
 
   const onBlur = () => end(lostPointer(view, pending.event), true)
 
-  const listeners: [string, (event: PointerEvent) => void][] = [
-    ["pointermove", onMove],
-    ["pointerup", onUp],
-    ["pointercancel", onCancel],
+  // A parent can stop a release on the way up. The session must still
+  // flush the last move and stop following the pointer.
+  const listeners: [string, (event: PointerEvent) => void, boolean][] = [
+    ["pointermove", onMove, false],
+    ["pointerup", onUp, true],
+    ["pointercancel", onCancel, true],
   ]
   // Listening on the document too covers pointers the element couldn't
   // capture, and the moves pointer lock sends to the locked element.
-  for (const [type, listener] of listeners) {
-    el.ownerDocument.addEventListener(type, listener as EventListener)
+  for (const [type, listener, capture] of listeners) {
+    el.ownerDocument.addEventListener(type, listener as EventListener, capture)
   }
   if (started && options.cancelOnEscape) {
     el.ownerDocument.addEventListener("keydown", onEscape, true)
@@ -223,8 +225,12 @@ function bindDrag(
       view.cancelAnimationFrame(frame)
     }
     frame = 0
-    for (const [type, listener] of listeners) {
-      el.ownerDocument.removeEventListener(type, listener as EventListener)
+    for (const [type, listener, capture] of listeners) {
+      el.ownerDocument.removeEventListener(
+        type,
+        listener as EventListener,
+        capture
+      )
     }
     el.ownerDocument.removeEventListener("keydown", onEscape, true)
     view.removeEventListener("blur", onBlur)
